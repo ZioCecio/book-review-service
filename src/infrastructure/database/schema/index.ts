@@ -1,0 +1,54 @@
+import {
+    mysqlTable,
+    varchar,
+    text,
+    int,
+    timestamp,
+    json,
+    index,
+} from 'drizzle-orm/mysql-core';
+
+export const books = mysqlTable('books', {
+    id: int('id').autoincrement().primaryKey(),
+    externalId: int('external_id').notNull().unique(),
+    title: varchar('title', { length: 500 }).notNull(),
+    authors: json('authors'),
+    coverUrl: text('cover_url'),
+    metadata: json('metadata'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const reviews = mysqlTable(
+    'reviews',
+    {
+        id: varchar('id', { length: 36 })
+            .primaryKey()
+            .$defaultFn(() => crypto.randomUUID()),
+        bookId: int('book_id'),
+        externalBookId: int('external_book_id').notNull(),
+        review: text('review').notNull(),
+        score: int('score').notNull(),
+        status: varchar('status', { length: 20 }).notNull(),
+        errorCode: varchar('error_code', { length: 100 }),
+        errorMessage: text('error_message'),
+        createdAt: timestamp('created_at').defaultNow().notNull(),
+        updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    },
+    (table) => [index('reviews_status_idx').on(table.status)],
+);
+
+export const outboxEvents = mysqlTable('outbox_events', {
+    id: varchar('id', { length: 36 })
+        .primaryKey()
+        .$defaultFn(() => crypto.randomUUID()),
+    aggregateId: varchar('aggregate_id', { length: 36 }).notNull(),
+    eventType: varchar('event_type', { length: 100 }).notNull(),
+    status: varchar('status', { length: 20 }).notNull(),
+    attempts: int('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at'),
+    lockedUntil: timestamp('locked_until'),
+    publishedAt: timestamp('published_at'),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
