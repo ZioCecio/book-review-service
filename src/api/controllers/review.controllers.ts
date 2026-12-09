@@ -1,7 +1,37 @@
 import type { Request, Response } from 'express';
 import { createReviewSchema } from '../../modules/reviews/review.schema';
 import z from 'zod';
-import { createReview } from '../../modules/reviews/review.repository';
+import {
+    createReview,
+    getReviewById,
+} from '../../modules/reviews/review.repository';
+
+export async function getReviewByIdController(req: Request, res: Response) {
+    try {
+        const id =
+            typeof req.params.id === 'object'
+                ? (req.params.id[0] ?? '')
+                : req.params.id;
+
+        const review = await getReviewById(id);
+        if (!review) {
+            return res.status(404).json({
+                message: 'Review not found',
+            });
+        }
+
+        if (review.status === 'PENDING' || review.status === 'PROCESSING') {
+            return res.status(202).json(review);
+        }
+
+        return res.status(200).json(review);
+    } catch (error) {
+        return res.status(500).json({
+            error: 'INTERNAL_SERVER_ERROR',
+            message: 'Could not create review',
+        });
+    }
+}
 
 export async function createReviewController(req: Request, res: Response) {
     const result = createReviewSchema.safeParse(req.body);

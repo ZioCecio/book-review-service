@@ -1,8 +1,12 @@
 import { Router } from 'express';
-import { createReviewController } from '../controllers/review.controllers';
+import {
+    createReviewController,
+    getReviewByIdController,
+} from '../controllers/review.controllers';
 
 const router = Router();
 
+router.get('/:id', getReviewByIdController);
 router.post('/', createReviewController);
 
 export default router;

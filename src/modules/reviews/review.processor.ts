@@ -90,11 +90,6 @@ export async function processReviewCreatedEvent(
             const authors =
                 work.authors?.map((author) => author.author.key) ?? [];
 
-            const description =
-                typeof work.description === 'string'
-                    ? work.description
-                    : (work.description?.value ?? null);
-
             // Insert the book or update its metadata if it exists.
             const bookId = crypto.randomUUID();
             await tx
@@ -121,11 +116,23 @@ export async function processReviewCreatedEvent(
                     },
                 });
 
+            const [book] = await tx
+                .select({ id: books.id })
+                .from(books)
+                .where(eq(books.externalId, event.bookExternalId))
+                .limit(1);
+
+            if (!book) {
+                throw new Error(
+                    `Could not retrieve book ${event.bookExternalId} after upsert`,
+                );
+            }
+
             // Update the review.
             await tx
                 .update(reviews)
                 .set({
-                    bookId: bookId,
+                    bookId: book.id,
                     status: 'READY',
                     errorCode: null,
                     errorMessage: null,

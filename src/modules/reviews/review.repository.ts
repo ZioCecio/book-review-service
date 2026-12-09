@@ -1,7 +1,57 @@
+import { eq } from 'drizzle-orm';
 import db from '../../infrastructure/database/connection';
-import { outboxEvents, reviews } from '../../infrastructure/database/schema';
+import {
+    books,
+    outboxEvents,
+    reviews,
+} from '../../infrastructure/database/schema';
 import type { ReviewCreatedEvent } from '../../shared/events/review-created.event';
 import type { CreateReviewInput } from './review.schema';
+
+export async function getReviewById(reviewId: string) {
+    const [result] = await db
+        .select({
+            review: reviews,
+            book: books,
+        })
+        .from(reviews)
+        .leftJoin(books, eq(reviews.bookId, books.id))
+        .where(eq(reviews.id, reviewId))
+        .limit(1);
+
+    if (!result) {
+        return null;
+    }
+
+    const { review, book } = result;
+
+    return {
+        id: review.id,
+        review: review.review,
+        score: review.score,
+        status: review.status,
+        book: book
+            ? {
+                  id: book.id,
+                  externalId: book.externalId,
+                  title: book.title,
+                  authors: book.authors,
+                  coverId: book.coverId,
+                  coverUrl: book.coverUrl,
+                  metadata: book.metadata,
+              }
+            : null,
+        error:
+            review.status === 'FAILED'
+                ? {
+                      code: review.errorCode,
+                      message: review.errorMessage,
+                  }
+                : null,
+        createdAt: review.createdAt,
+        updatedAt: review.updatedAt,
+    };
+}
 
 export async function createReview(input: CreateReviewInput) {
     const eventId = crypto.randomUUID();
