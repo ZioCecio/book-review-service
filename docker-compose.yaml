@@ -13,8 +13,8 @@ services:
   rabbitmq:
       image: rabbitmq:3.13.0-management
       environment:
-        RABBITMQ_DEFAULT_USER: user
-        RABBITMQ_DEFAULT_PASS: password
+        RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+        RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
       ports:
-        - "5672:5672"
+        - "${RABBITMQ_PORT}:5672"
         - "15672:15672"

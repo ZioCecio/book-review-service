@@ -43,9 +43,11 @@ export const outboxEvents = mysqlTable('outbox_events', {
     id: varchar('id', { length: 36 })
         .primaryKey()
         .$defaultFn(() => crypto.randomUUID()),
-    aggregateId: varchar('aggregate_id', { length: 36 }).notNull(),
+    reviewId: varchar('review_id', { length: 36 }).notNull(),
     eventType: varchar('event_type', { length: 100 }).notNull(),
     status: varchar('status', { length: 20 }).notNull(),
+    payload: json('payload').default({}).notNull(),
+    lockedBy: text('locked_by'),
     attempts: int('attempts').notNull().default(0),
     nextAttemptAt: timestamp('next_attempt_at'),
     lockedUntil: timestamp('locked_until'),

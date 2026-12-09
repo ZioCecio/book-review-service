@@ -5,6 +5,11 @@
   "main": "index.js",
   "scripts": {
     "dev:api": "tsx watch src/api/app.ts",
+    "dev:outbox": "tsx watch src/workers/outbox-events/main.ts",
+    
+    "start:api": "node dist/api/app.js",
+    "start:outbox": "node dist/workers/outbox-events/main.js",
+
     "fmt": "prettier src --write",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -13,6 +18,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "amqplib": "^2.4.3",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^1.0.0-rc.6",
     "express": "^5.3.0",

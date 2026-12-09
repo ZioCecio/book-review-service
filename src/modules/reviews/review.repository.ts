@@ -15,9 +15,10 @@ export async function createReview(input: CreateReviewInput) {
         });
 
         await tx.insert(outboxEvents).values({
-            aggregateId: reviewId,
+            reviewId: reviewId,
             eventType: 'review.created',
             status: 'PENDING',
+            payload: { externalBookId: input.id },
         });
     });
 
