@@ -10,7 +10,7 @@ export async function createReview(input: CreateReviewInput) {
             id: reviewId,
             review: input.review,
             score: input.score,
-            externalBookId: Number(input.id),
+            externalBookId: input.id,
             status: 'PENDING',
         });
 

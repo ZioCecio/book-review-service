@@ -10,9 +10,10 @@ import {
 
 export const books = mysqlTable('books', {
     id: int('id').autoincrement().primaryKey(),
-    externalId: int('external_id').notNull().unique(),
+    externalId: varchar('external_id', { length: 20 }).notNull().unique(),
     title: varchar('title', { length: 500 }).notNull(),
     authors: json('authors'),
+    coverId: int('cover_id'),
     coverUrl: text('cover_url'),
     metadata: json('metadata'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -26,7 +27,7 @@ export const reviews = mysqlTable(
             .primaryKey()
             .$defaultFn(() => crypto.randomUUID()),
         bookId: int('book_id'),
-        externalBookId: int('external_book_id').notNull(),
+        externalBookId: varchar('external_book_id', { length: 20 }).notNull(),
         review: text('review').notNull(),
         score: int('score').notNull(),
         status: varchar('status', { length: 20 }).notNull(),

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const createReviewSchema = z.object({
-    id: z.string().regex(/^[1-9]\d*$/, 'Invalid book id'),
+    id: z.string().regex(/^OL\d+W$/, 'Invalid book id'),
     review: z
         .string()
         .trim()

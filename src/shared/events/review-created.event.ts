@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const reviewCreatedEventSchema = z.object({
     eventId: z.uuid(),
     reviewId: z.uuid(),
-    bookExternalId: z.number().int().positive(),
+    bookExternalId: z.string().regex(/^OL\d+W$/),
     createdAt: z.iso.datetime(),
 });
 
