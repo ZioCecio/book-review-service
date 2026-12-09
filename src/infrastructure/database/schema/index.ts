@@ -5,11 +5,14 @@ import {
     int,
     timestamp,
     json,
+    datetime,
     index,
 } from 'drizzle-orm/mysql-core';
 
 export const books = mysqlTable('books', {
-    id: int('id').autoincrement().primaryKey(),
+    id: varchar('id', { length: 36 })
+        .primaryKey()
+        .$defaultFn(() => crypto.randomUUID()),
     externalId: varchar('external_id', { length: 20 }).notNull().unique(),
     title: varchar('title', { length: 500 }).notNull(),
     authors: json('authors'),
@@ -26,7 +29,7 @@ export const reviews = mysqlTable(
         id: varchar('id', { length: 36 })
             .primaryKey()
             .$defaultFn(() => crypto.randomUUID()),
-        bookId: int('book_id'),
+        bookId: varchar('book_id', { length: 36 }),
         externalBookId: varchar('external_book_id', { length: 20 }).notNull(),
         review: text('review').notNull(),
         score: int('score').notNull(),
@@ -54,4 +57,9 @@ export const outboxEvents = mysqlTable('outbox_events', {
     publishedAt: timestamp('published_at'),
     lastError: text('last_error'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const processedEvents = mysqlTable('processed_events', {
+    eventId: varchar('event_id', { length: 36 }).primaryKey(),
+    processedAt: datetime('processed_at').notNull(),
 });

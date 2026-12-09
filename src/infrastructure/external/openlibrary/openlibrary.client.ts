@@ -1,6 +1,10 @@
-import { openLibrarySearchResponseSchema } from './openlibrary.schema';
+import {
+    openLibrarySearchResponseSchema,
+    openLibraryWorkSchema,
+} from './openlibrary.schema';
 import {
     OpenLibraryInvalidResponseError,
+    OpenLibraryNotFoundError,
     OpenLibraryUnavailableError,
 } from './openlibrary.errors';
 
@@ -97,4 +101,29 @@ export async function searchBooks(params: SearchBooksParams) {
         limit,
         results: result.data.docs,
     };
+}
+
+export async function getWorkById(bookId: string) {
+    const response = await fetch(`${BASE_URL}/works/${bookId}.json`, {
+        headers: {
+            Accept: 'application/json',
+            'User-Agent':
+                process.env.OPENLIBRARY_USER_AGENT ?? 'BookReviewService/1.0',
+        },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+
+    if (response.status === 404) {
+        throw new OpenLibraryNotFoundError(bookId);
+    }
+
+    if (!response.ok) {
+        throw new OpenLibraryUnavailableError(
+            `Open Library returned HTTP ${response.status}`,
+        );
+    }
+
+    const rawData: unknown = await response.json();
+
+    return openLibraryWorkSchema.parse(rawData);
 }

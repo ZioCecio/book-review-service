@@ -1,23 +1,20 @@
-import amqp, { type ConfirmChannel, type ChannelModel } from 'amqplib';
+import amqp, { type ConfirmChannel, type ChannelModel, Channel } from 'amqplib';
 
 const EXCHANGE = 'book-review.events';
 const QUEUE = 'review.created';
 const ROUTING_KEY = 'review.created';
 
-export async function createRabbitChannel(): Promise<{
-    connection: ChannelModel;
-    channel: ConfirmChannel;
-}> {
-    const connection = await amqp.connect({
+async function getConnection(): Promise<ChannelModel> {
+    return await amqp.connect({
         hostname: process.env.RABBITMQ_HOST ?? 'localhost',
         port: Number(process.env.RABBITMQ_PORT ?? 5672),
         username: process.env.RABBITMQ_USER!,
         password: process.env.RABBITMQ_PASSWORD!,
         vhost: '/',
     });
+}
 
-    const channel = await connection.createConfirmChannel();
-
+async function initializeQueue(channel: ConfirmChannel | Channel) {
     await channel.assertExchange(EXCHANGE, 'topic', {
         durable: true,
     });
@@ -27,8 +24,28 @@ export async function createRabbitChannel(): Promise<{
     });
 
     await channel.bindQueue(QUEUE, EXCHANGE, ROUTING_KEY);
+}
+
+export async function createRabbitChannel(): Promise<{
+    connection: ChannelModel;
+    channel: ConfirmChannel;
+}> {
+    const connection = await getConnection();
+    const channel = await connection.createConfirmChannel();
+    await initializeQueue(channel);
 
     return { connection, channel };
 }
 
-export { EXCHANGE, ROUTING_KEY };
+export async function createRabbitConsumerChannel(): Promise<{
+    connection: ChannelModel;
+    channel: Channel;
+}> {
+    const connection = await getConnection();
+    const channel = await connection.createChannel();
+    await initializeQueue(channel);
+
+    return { connection, channel };
+}
+
+export { QUEUE, EXCHANGE, ROUTING_KEY };

@@ -18,3 +18,37 @@ export const openLibrarySearchResponseSchema = z.object({
 export type OpenLibrarySearchResult = z.infer<
     typeof openLibrarySearchResultSchema
 >;
+
+export const openLibraryWorkSchema = z
+    .object({
+        key: z.string().optional(),
+        title: z.string(),
+        description: z
+            .union([
+                z.string(),
+                z
+                    .object({
+                        value: z.string(),
+                    })
+                    .loose(),
+            ])
+            .optional(),
+        covers: z.array(z.number()).optional(),
+
+        authors: z
+            .array(
+                z
+                    .object({
+                        author: z
+                            .object({
+                                key: z.string(),
+                            })
+                            .loose(),
+                    })
+                    .loose(),
+            )
+            .optional(),
+    })
+    .loose();
+
+export type OpenLibraryWork = z.infer<typeof openLibraryWorkSchema>;
