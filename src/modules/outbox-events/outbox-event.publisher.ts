@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-    createRabbitChannel,
+    closePublisherConnection,
+    invalidatePublisherChannel,
+    getPublisherChannel,
     EXCHANGE,
-    ROUTING_KEY,
 } from '../../infrastructure/messaging/rabbitmq';
 
 import {
@@ -18,7 +19,7 @@ const BATCH_SIZE = 10;
 const publisherId = randomUUID();
 
 function publishMessage(
-    channel: Awaited<ReturnType<typeof createRabbitChannel>>['channel'],
+    channel: Awaited<ReturnType<typeof getPublisherChannel>>['channel'],
     event: {
         id: string;
         eventType: string;
@@ -26,12 +27,10 @@ function publishMessage(
     },
 ): Promise<void> {
     return new Promise((resolve, reject) => {
-        const message = Buffer.from(JSON.stringify(event.payload));
-
         channel.publish(
             EXCHANGE,
-            ROUTING_KEY,
-            message,
+            event.eventType,
+            Buffer.from(JSON.stringify(event.payload)),
             {
                 persistent: true,
                 contentType: 'application/json',
@@ -50,8 +49,6 @@ function publishMessage(
 }
 
 export async function startOutboxPublisher() {
-    const { connection, channel } = await createRabbitChannel();
-
     console.log('Outbox publisher started');
 
     let running = true;
@@ -68,7 +65,14 @@ export async function startOutboxPublisher() {
             const events = await claimPendingEvents(publisherId, BATCH_SIZE);
 
             for (const event of events) {
+                let channel:
+                    | Awaited<ReturnType<typeof getPublisherChannel>>['channel']
+                    | undefined;
+
                 try {
+                    // Get the current channel for every event.
+                    ({ channel } = await getPublisherChannel());
+
                     await publishMessage(channel, event);
 
                     await markAsPublished(event.id, publisherId);
@@ -85,12 +89,21 @@ export async function startOutboxPublisher() {
                         message,
                     );
 
+                    // Invalidate the channel if publishing failed.
+                    if (channel) {
+                        await invalidatePublisherChannel(channel);
+                    }
+
                     await markAsFailed(
                         event.id,
                         publisherId,
                         message,
                         event.attempts,
                     );
+
+                    // Stop processing this batch. The remaining claimed
+                    // events will be recovered when their leases expire.
+                    break;
                 }
             }
         } catch (error) {
@@ -102,20 +115,17 @@ export async function startOutboxPublisher() {
 
     const interval = setInterval(() => void poll(), POLLING_INTERVAL_MS);
 
-    // Process existing events immediately at startup.
     await poll();
 
     return async function stop() {
         running = false;
         clearInterval(interval);
 
-        // Wait for the current polling operation to finish.
         while (polling) {
             await new Promise((resolve) => setTimeout(resolve, 50));
         }
 
-        await channel.close();
-        await connection.close();
+        await closePublisherConnection();
 
         console.log('Outbox publisher stopped');
     };

@@ -1,61 +1,151 @@
-import type { ConsumeMessage } from 'amqplib';
+import type { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
 
 import {
     createRabbitConsumerChannel,
     QUEUE,
 } from '../../infrastructure/messaging/rabbitmq';
 
-import { reviewCreatedEventSchema } from '../../shared/events/review-created.event';
 import { processReviewCreatedEvent } from './review.processor';
+import { reviewCreatedEventSchema } from '../../shared/events/review-created.event';
+
+type ConsumerConnection = {
+    connection: ChannelModel;
+    channel: Channel;
+    consumerTag: string;
+};
+
+const INITIAL_RETRY_DELAY_MS = 1000;
+const MAX_RETRY_DELAY_MS = 30000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function handleMessage(
+    channel: Channel,
+    message: ConsumeMessage,
+): Promise<void> {
+    try {
+        const rawEvent: unknown = JSON.parse(message.content.toString());
+
+        const event = reviewCreatedEventSchema.parse(rawEvent);
+
+        await processReviewCreatedEvent(event);
+
+        // Acknowledge only after successful processing.
+        channel.ack(message);
+    } catch (error) {
+        console.error('Failed to process RabbitMQ message:', error);
+
+        // Requeue for retry.
+        // Consider adding a retry limit and dead-letter queue later.
+        try {
+            channel.nack(message, false, true);
+        } catch {
+            // The channel may already be closed.
+            // RabbitMQ will requeue unacknowledged messages.
+        }
+    }
+}
 
 export async function startReviewConsumer() {
-    const { connection, channel } = await createRabbitConsumerChannel();
+    let running = true;
+    let current: ConsumerConnection | null = null;
 
-    // Process one unacknowledged message at a time.
-    await channel.prefetch(1);
+    console.log('Review consumer started');
 
-    console.log(`Listening for messages on queue: ${QUEUE}`);
+    async function consumeForever(): Promise<void> {
+        let retryDelay = INITIAL_RETRY_DELAY_MS;
 
-    const { consumerTag } = await channel.consume(
-        QUEUE,
-        async (message: ConsumeMessage | null) => {
-            if (!message) {
-                return;
-            }
-
+        while (running) {
             try {
-                // 1. Parse the message
-                const rawPayload: unknown = JSON.parse(
-                    message.content.toString(),
+                console.log('Connecting to RabbitMQ...');
+
+                const { connection, channel } =
+                    await createRabbitConsumerChannel();
+
+                connection.on('error', (error) => {
+                    console.error('RabbitMQ connection error:', error.message);
+                });
+
+                channel.on('error', (error) => {
+                    console.error('RabbitMQ channel error:', error.message);
+                });
+
+                if (!running) {
+                    await channel.close().catch(() => undefined);
+                    await connection.close().catch(() => undefined);
+                    break;
+                }
+
+                await channel.prefetch(1);
+
+                const { consumerTag } = await channel.consume(
+                    QUEUE,
+                    (message) => {
+                        if (!message) {
+                            return;
+                        }
+
+                        void handleMessage(channel, message);
+                    },
+                    { noAck: false },
                 );
 
-                // 2. Validate the event
-                const event = reviewCreatedEventSchema.parse(rawPayload);
+                current = {
+                    connection,
+                    channel,
+                    consumerTag,
+                };
 
-                // 3. Process the event
-                await processReviewCreatedEvent(event);
+                console.log('Review consumer connected and listening');
 
-                // 4. Acknowledge successful processing
-                channel.ack(message);
+                retryDelay = INITIAL_RETRY_DELAY_MS;
 
-                console.log(`Successfully processed event: ${event.eventId}`);
+                // Wait until RabbitMQ closes the connection or channel.
+                await new Promise<void>((resolve) => {
+                    connection.once('close', resolve);
+                    channel.once('close', resolve);
+                });
+
+                console.warn('RabbitMQ consumer connection lost');
+
+                if (current?.connection === connection) {
+                    current = null;
+                }
+
+                await channel.close().catch(() => undefined);
+                await connection.close().catch(() => undefined);
             } catch (error) {
-                console.error('Error processing message:', error);
-
-                // Requeue the message for another attempt.
-                channel.nack(message, false, true);
+                console.error('RabbitMQ consumer error:', error);
             }
-        },
-        {
-            noAck: false,
-        },
-    );
+
+            if (running) {
+                console.log(`Reconnecting to RabbitMQ in ${retryDelay}ms...`);
+
+                await sleep(retryDelay);
+
+                retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS);
+            }
+        }
+    }
+
+    // Run the reconnect loop in the background.
+    void consumeForever();
 
     return async function stop() {
-        console.log('Stopping review consumer...');
+        running = false;
 
-        await channel.cancel(consumerTag);
-        await channel.close();
-        await connection.close();
+        const active = current;
+        current = null;
+
+        if (active) {
+            await active.channel
+                .cancel(active.consumerTag)
+                .catch(() => undefined);
+
+            await active.channel.close().catch(() => undefined);
+            await active.connection.close().catch(() => undefined);
+        }
+
+        console.log('Review consumer stopped');
     };
 }
