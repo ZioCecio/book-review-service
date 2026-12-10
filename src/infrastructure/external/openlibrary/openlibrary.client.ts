@@ -12,8 +12,13 @@ const BASE_URL = 'https://openlibrary.org';
 const BASE_COVERS_URL = 'https://covers.openlibrary.org';
 const TIMEOUT_MS = 10_000;
 
+const USER_AGENT =
+    process.env.OPENLIBRARY_USER_AGENT ?? 'BookReviewService/1.0';
+
 interface SearchBooksParams {
     search?: string;
+    topic?: string;
+    languages?: string[];
     page?: number;
     limit?: number;
 }
@@ -32,8 +37,24 @@ export function getCoverUrl(
 export async function searchBooks(params: SearchBooksParams) {
     const query = new URLSearchParams();
 
-    if (params.search?.trim()) {
-        query.set('q', params.search.trim());
+    const search = params.search?.trim();
+    const topic = params.topic?.trim();
+
+    if (!search && !topic) {
+        throw new Error('A search term or a topic is required');
+    }
+
+    if (search) {
+        query.set('q', search);
+    }
+
+    if (topic) {
+        query.set('subject', topic);
+    }
+
+    // Repeated "language" parameters are combined with OR by Open Library.
+    for (const language of params.languages ?? []) {
+        query.append('language', language);
     }
 
     const page = params.page ?? 1;
@@ -61,7 +82,7 @@ export async function searchBooks(params: SearchBooksParams) {
         response = await fetch(`${BASE_URL}/search.json?${query.toString()}`, {
             headers: {
                 Accept: 'application/json',
-                'User-Agent': 'BookReviewService/1.0',
+                'User-Agent': USER_AGENT,
             },
             signal: AbortSignal.timeout(TIMEOUT_MS),
         });
@@ -107,8 +128,7 @@ export async function getWorkById(bookId: string) {
     const response = await fetch(`${BASE_URL}/works/${bookId}.json`, {
         headers: {
             Accept: 'application/json',
-            'User-Agent':
-                process.env.OPENLIBRARY_USER_AGENT ?? 'BookReviewService/1.0',
+            'User-Agent': USER_AGENT,
         },
         signal: AbortSignal.timeout(TIMEOUT_MS),
     });
