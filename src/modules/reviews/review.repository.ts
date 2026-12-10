@@ -6,7 +6,7 @@ import {
     reviews,
 } from '../../infrastructure/database/schema';
 import type { ReviewCreatedEvent } from '../../shared/events/review-created.event';
-import type { CreateReviewInput } from './review.schema';
+import type { CreateReviewInput, UpdateReviewInput } from './review.schema';
 
 export async function getReviewById(reviewId: string) {
     const [result] = await db
@@ -90,4 +90,32 @@ export async function createReview(input: CreateReviewInput) {
         id: reviewId,
         status: 'PENDING' as const,
     };
+}
+
+export async function updateReview(reviewId: string, input: UpdateReviewInput) {
+    const [existingReview] = await db
+        .select({ id: reviews.id })
+        .from(reviews)
+        .where(eq(reviews.id, reviewId))
+        .limit(1);
+
+    if (!existingReview) {
+        return null;
+    }
+
+    await db
+        .update(reviews)
+        .set({
+            ...input,
+            updatedAt: new Date(),
+        })
+        .where(eq(reviews.id, reviewId));
+
+    const [updatedReview] = await db
+        .select()
+        .from(reviews)
+        .where(eq(reviews.id, reviewId))
+        .limit(1);
+
+    return updatedReview;
 }
