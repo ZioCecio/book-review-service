@@ -71,7 +71,8 @@ export async function processReviewCreatedEvent(
                 .select({ id: reviews.id })
                 .from(reviews)
                 .where(eq(reviews.id, event.reviewId))
-                .limit(1);
+                .limit(1)
+                .for('update');
 
             // The review may have been deleted while the event
             // was waiting in RabbitMQ. Record the event and stop.

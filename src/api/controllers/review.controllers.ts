@@ -6,6 +6,7 @@ import {
 import z from 'zod';
 import {
     createReview,
+    deleteReview,
     getReviewById,
     updateReview,
 } from '../../modules/reviews/review.repository';
@@ -88,6 +89,31 @@ export async function updateReviewController(req: Request, res: Response) {
         return res.status(200).json(review);
     } catch (error) {
         console.error('Failed to create review:', error);
+        return res.status(500).json({
+            error: 'INTERNAL_SERVER_ERROR',
+            message: 'Could not update review',
+        });
+    }
+}
+
+export async function deleteReviewController(req: Request, res: Response) {
+    const id =
+        typeof req.params.id === 'object'
+            ? (req.params.id[0] ?? '')
+            : req.params.id;
+
+    try {
+        const deleted = await deleteReview(id);
+
+        if (!deleted) {
+            return res.status(404).json({
+                message: 'Review not found',
+            });
+        }
+
+        return res.status(204).send();
+    } catch (error) {
+        console.error('Failed to delete review:', error);
         return res.status(500).json({
             error: 'INTERNAL_SERVER_ERROR',
             message: 'Could not update review',

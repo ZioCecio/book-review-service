@@ -119,3 +119,9 @@ export async function updateReview(reviewId: string, input: UpdateReviewInput) {
 
     return updatedReview;
 }
+
+export async function deleteReview(reviewId: string): Promise<boolean> {
+    const result = await db.delete(reviews).where(eq(reviews.id, reviewId));
+
+    return result[0].affectedRows > 0;
+}
