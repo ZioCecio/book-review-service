@@ -93,16 +93,6 @@ export async function createReview(input: CreateReviewInput) {
 }
 
 export async function updateReview(reviewId: string, input: UpdateReviewInput) {
-    const [existingReview] = await db
-        .select({ id: reviews.id })
-        .from(reviews)
-        .where(eq(reviews.id, reviewId))
-        .limit(1);
-
-    if (!existingReview) {
-        return null;
-    }
-
     await db
         .update(reviews)
         .set({
@@ -111,13 +101,9 @@ export async function updateReview(reviewId: string, input: UpdateReviewInput) {
         })
         .where(eq(reviews.id, reviewId));
 
-    const [updatedReview] = await db
-        .select()
-        .from(reviews)
-        .where(eq(reviews.id, reviewId))
-        .limit(1);
-
-    return updatedReview;
+    // Returns null when the review does not exist, and otherwise the
+    // same representation as GET /reviews/:id.
+    return getReviewById(reviewId);
 }
 
 export async function deleteReview(reviewId: string): Promise<boolean> {
