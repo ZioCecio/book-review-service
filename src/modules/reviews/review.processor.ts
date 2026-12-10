@@ -10,17 +10,31 @@ import {
 
 import { getWorkById } from '../../infrastructure/external/openlibrary/openlibrary.client';
 
-import { OpenLibraryNotFoundError } from '../../infrastructure/external/openlibrary/openlibrary.errors';
+import {
+    OpenLibraryInvalidResponseError,
+    OpenLibraryNotFoundError,
+} from '../../infrastructure/external/openlibrary/openlibrary.errors';
 
 import type { ReviewCreatedEvent } from '../../shared/events/review-created.event';
 
 function isDuplicateEntryError(error: unknown): boolean {
-    return (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'ER_DUP_ENTRY'
-    );
+    // Drizzle wraps driver errors in DrizzleQueryError, so the MySQL
+    // error code may be on the error itself or anywhere in its cause chain.
+    let current: unknown = error;
+
+    for (let depth = 0; depth < 5; depth++) {
+        if (typeof current !== 'object' || current === null) {
+            return false;
+        }
+
+        if ('code' in current && current.code === 'ER_DUP_ENTRY') {
+            return true;
+        }
+
+        current = 'cause' in current ? current.cause : undefined;
+    }
+
+    return false;
 }
 
 export async function processReviewCreatedEvent(
@@ -45,8 +59,14 @@ export async function processReviewCreatedEvent(
     try {
         work = await getWorkById(event.bookExternalId);
     } catch (error) {
+        // Permanent failures: retrying will never succeed.
         if (error instanceof OpenLibraryNotFoundError) {
-            await markReviewAsFailed(event, error);
+            await markReviewAsFailed(event, 'BOOK_NOT_FOUND', error.message);
+            return;
+        }
+
+        if (error instanceof OpenLibraryInvalidResponseError) {
+            await markReviewAsFailed(event, 'INVALID_BOOK_DATA', error.message);
             return;
         }
 
@@ -154,9 +174,10 @@ export async function processReviewCreatedEvent(
     }
 }
 
-async function markReviewAsFailed(
+export async function markReviewAsFailed(
     event: ReviewCreatedEvent,
-    error: OpenLibraryNotFoundError,
+    errorCode: string,
+    errorMessage: string,
 ): Promise<void> {
     try {
         await db.transaction(async (tx) => {
@@ -169,8 +190,8 @@ async function markReviewAsFailed(
                 .update(reviews)
                 .set({
                     status: 'FAILED',
-                    errorCode: 'BOOK_NOT_FOUND',
-                    errorMessage: error.message,
+                    errorCode,
+                    errorMessage: errorMessage.slice(0, 1000),
                     updatedAt: new Date(),
                 })
                 .where(eq(reviews.id, event.reviewId));

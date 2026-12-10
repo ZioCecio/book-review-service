@@ -10,7 +10,7 @@ import {
 
 const BASE_URL = 'https://openlibrary.org';
 const BASE_COVERS_URL = 'https://covers.openlibrary.org';
-const TIMEOUT_MS = 100_000;
+const TIMEOUT_MS = 10_000;
 
 interface SearchBooksParams {
     search?: string;
@@ -123,7 +123,23 @@ export async function getWorkById(bookId: string) {
         );
     }
 
-    const rawData: unknown = await response.json();
+    let rawData: unknown;
 
-    return openLibraryWorkSchema.parse(rawData);
+    try {
+        rawData = await response.json();
+    } catch {
+        throw new OpenLibraryInvalidResponseError(
+            `Open Library returned invalid JSON for work ${bookId}`,
+        );
+    }
+
+    const result = openLibraryWorkSchema.safeParse(rawData);
+
+    if (!result.success) {
+        throw new OpenLibraryInvalidResponseError(
+            `Unexpected Open Library response for work ${bookId}`,
+        );
+    }
+
+    return result.data;
 }

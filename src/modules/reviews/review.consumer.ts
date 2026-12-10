@@ -5,8 +5,14 @@ import {
     QUEUE,
 } from '../../infrastructure/messaging/rabbitmq';
 
-import { processReviewCreatedEvent } from './review.processor';
-import { reviewCreatedEventSchema } from '../../shared/events/review-created.event';
+import {
+    markReviewAsFailed,
+    processReviewCreatedEvent,
+} from './review.processor';
+import {
+    reviewCreatedEventSchema,
+    type ReviewCreatedEvent,
+} from '../../shared/events/review-created.event';
 
 type ConsumerConnection = {
     connection: ChannelModel;
@@ -17,32 +23,95 @@ type ConsumerConnection = {
 const INITIAL_RETRY_DELAY_MS = 1000;
 const MAX_RETRY_DELAY_MS = 30000;
 
+const MAX_PROCESSING_ATTEMPTS = 5;
+const PROCESSING_RETRY_DELAY_MS = 1000;
+const REQUEUE_DELAY_MS = 10_000;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function safeAck(channel: Channel, message: ConsumeMessage) {
+    try {
+        channel.ack(message);
+    } catch {
+        // The channel may already be closed. RabbitMQ will redeliver the
+        // message and the processed-events check will skip it.
+    }
+}
+
+function safeNack(channel: Channel, message: ConsumeMessage, requeue: boolean) {
+    try {
+        channel.nack(message, false, requeue);
+    } catch {
+        // The channel may already be closed.
+        // RabbitMQ will requeue unacknowledged messages.
+    }
+}
 
 async function handleMessage(
     channel: Channel,
     message: ConsumeMessage,
 ): Promise<void> {
+    // 1. A message that cannot be parsed will never succeed: drop it
+    // instead of requeueing it forever.
+    let event: ReviewCreatedEvent;
+
     try {
-        const rawEvent: unknown = JSON.parse(message.content.toString());
-
-        const event = reviewCreatedEventSchema.parse(rawEvent);
-
-        await processReviewCreatedEvent(event);
-
-        // Acknowledge only after successful processing.
-        channel.ack(message);
+        event = reviewCreatedEventSchema.parse(
+            JSON.parse(message.content.toString()),
+        );
     } catch (error) {
-        console.error('Failed to process RabbitMQ message:', error);
+        console.error(
+            `Discarding malformed RabbitMQ message ${message.properties.messageId ?? '(no id)'}:`,
+            error,
+        );
 
-        // Requeue for retry.
-        // Consider adding a retry limit and dead-letter queue later.
+        safeNack(channel, message, false);
+        return;
+    }
+
+    // 2. Retry transient failures a limited number of times, with backoff.
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= MAX_PROCESSING_ATTEMPTS; attempt++) {
         try {
-            channel.nack(message, false, true);
-        } catch {
-            // The channel may already be closed.
-            // RabbitMQ will requeue unacknowledged messages.
+            await processReviewCreatedEvent(event);
+
+            // Acknowledge only after successful processing.
+            safeAck(channel, message);
+            return;
+        } catch (error) {
+            lastError = error;
+
+            console.error(
+                `Failed to process event ${event.eventId} (attempt ${attempt}/${MAX_PROCESSING_ATTEMPTS}):`,
+                error,
+            );
+
+            if (attempt < MAX_PROCESSING_ATTEMPTS) {
+                await sleep(PROCESSING_RETRY_DELAY_MS * 2 ** (attempt - 1));
+            }
         }
+    }
+
+    // 3. Retries exhausted: give up on this review so the queue can move on.
+    try {
+        await markReviewAsFailed(
+            event,
+            'PROCESSING_FAILED',
+            lastError instanceof Error ? lastError.message : 'Unknown error',
+        );
+
+        safeAck(channel, message);
+    } catch (error) {
+        // The failure could not even be recorded (e.g. the database is
+        // down). Requeue, but only after a pause to avoid a tight loop.
+        console.error(
+            `Could not mark review ${event.reviewId} as failed, requeueing:`,
+            error,
+        );
+
+        await sleep(REQUEUE_DELAY_MS);
+        safeNack(channel, message, true);
     }
 }
 
