@@ -1,8 +1,10 @@
-import type { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
+import type { ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
 
 import {
     createRabbitConsumerChannel,
+    DEAD_LETTER_QUEUE,
     QUEUE,
+    RETRY_QUEUES,
 } from '../../infrastructure/messaging/rabbitmq';
 
 import {
@@ -16,20 +18,37 @@ import {
 
 type ConsumerConnection = {
     connection: ChannelModel;
-    channel: Channel;
+    channel: ConfirmChannel;
     consumerTag: string;
 };
 
 const INITIAL_RETRY_DELAY_MS = 1000;
 const MAX_RETRY_DELAY_MS = 30000;
 
-const MAX_PROCESSING_ATTEMPTS = 5;
-const PROCESSING_RETRY_DELAY_MS = 1000;
-const REQUEUE_DELAY_MS = 10_000;
+// Number of times this message has already been retried.
+const RETRY_COUNT_HEADER = 'x-retry-count';
+const FAILURE_REASON_HEADER = 'x-failure-reason';
+const FAILURE_MESSAGE_HEADER = 'x-failure-message';
+
+// Pause before requeueing when a message could not be moved to another
+// queue, so a broken channel cannot cause a tight redelivery loop.
+const REQUEUE_DELAY_MS = 1000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function safeAck(channel: Channel, message: ConsumeMessage) {
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : 'Unknown error';
+}
+
+function getRetryCount(message: ConsumeMessage): number {
+    const value: unknown = message.properties.headers?.[RETRY_COUNT_HEADER];
+
+    return typeof value === 'number' && Number.isInteger(value) && value > 0
+        ? value
+        : 0;
+}
+
+function safeAck(channel: ConfirmChannel, message: ConsumeMessage) {
     try {
         channel.ack(message);
     } catch {
@@ -38,7 +57,11 @@ function safeAck(channel: Channel, message: ConsumeMessage) {
     }
 }
 
-function safeNack(channel: Channel, message: ConsumeMessage, requeue: boolean) {
+function safeNack(
+    channel: ConfirmChannel,
+    message: ConsumeMessage,
+    requeue: boolean,
+) {
     try {
         channel.nack(message, false, requeue);
     } catch {
@@ -47,12 +70,72 @@ function safeNack(channel: Channel, message: ConsumeMessage, requeue: boolean) {
     }
 }
 
+/**
+ * Publishes a copy of the message to another queue and resolves once
+ * RabbitMQ has confirmed it.
+ */
+function forwardMessage(
+    channel: ConfirmChannel,
+    queue: string,
+    message: ConsumeMessage,
+    headers: Record<string, unknown>,
+): Promise<void> {
+    return new Promise((resolve, reject) => {
+        channel.sendToQueue(
+            queue,
+            message.content,
+            {
+                persistent: true,
+                contentType: message.properties.contentType,
+                messageId: message.properties.messageId,
+                type: message.properties.type,
+                headers: {
+                    ...message.properties.headers,
+                    ...headers,
+                },
+            },
+            (error) => {
+                if (error) {
+                    reject(error);
+                } else {
+                    resolve();
+                }
+            },
+        );
+    });
+}
+
+/**
+ * Moves the message to another queue and acknowledges the original.
+ * If the move fails, the original is requeued so it is never lost.
+ */
+async function moveMessage(
+    channel: ConfirmChannel,
+    queue: string,
+    message: ConsumeMessage,
+    headers: Record<string, unknown>,
+): Promise<void> {
+    try {
+        await forwardMessage(channel, queue, message, headers);
+
+        safeAck(channel, message);
+    } catch (error) {
+        console.error(
+            `Could not move message to ${queue}, requeueing:`,
+            errorMessage(error),
+        );
+
+        await sleep(REQUEUE_DELAY_MS);
+        safeNack(channel, message, true);
+    }
+}
+
 async function handleMessage(
-    channel: Channel,
+    channel: ConfirmChannel,
     message: ConsumeMessage,
 ): Promise<void> {
-    // 1. A message that cannot be parsed will never succeed: drop it
-    // instead of requeueing it forever.
+    // 1. A message that cannot be parsed will never succeed:
+    // park it in the dead-letter queue.
     let event: ReviewCreatedEvent;
 
     try {
@@ -61,58 +144,84 @@ async function handleMessage(
         );
     } catch (error) {
         console.error(
-            `Discarding malformed RabbitMQ message ${message.properties.messageId ?? '(no id)'}:`,
+            `Dead-lettering malformed message ${message.properties.messageId ?? '(no id)'}:`,
             error,
         );
 
-        safeNack(channel, message, false);
+        await moveMessage(channel, DEAD_LETTER_QUEUE, message, {
+            [FAILURE_REASON_HEADER]: 'MALFORMED_MESSAGE',
+            [FAILURE_MESSAGE_HEADER]: errorMessage(error).slice(0, 1000),
+        });
         return;
     }
 
-    // 2. Retry transient failures a limited number of times, with backoff.
-    let lastError: unknown;
+    // 2. Process the event.
+    let failure: unknown;
 
-    for (let attempt = 1; attempt <= MAX_PROCESSING_ATTEMPTS; attempt++) {
-        try {
-            await processReviewCreatedEvent(event);
+    try {
+        await processReviewCreatedEvent(event);
 
-            // Acknowledge only after successful processing.
-            safeAck(channel, message);
-            return;
-        } catch (error) {
-            lastError = error;
-
-            console.error(
-                `Failed to process event ${event.eventId} (attempt ${attempt}/${MAX_PROCESSING_ATTEMPTS}):`,
-                error,
-            );
-
-            if (attempt < MAX_PROCESSING_ATTEMPTS) {
-                await sleep(PROCESSING_RETRY_DELAY_MS * 2 ** (attempt - 1));
-            }
-        }
+        // Acknowledge only after successful processing.
+        safeAck(channel, message);
+        return;
+    } catch (error) {
+        failure = error;
     }
 
-    // 3. Retries exhausted: give up on this review so the queue can move on.
+    // 3. Transient failure: schedule a retry through the next delay queue.
+    const retryCount = getRetryCount(message);
+    const retryQueue = RETRY_QUEUES[retryCount];
+
+    if (retryQueue) {
+        console.error(
+            `Failed to process event ${event.eventId}, retry ${retryCount + 1}/${RETRY_QUEUES.length} in ${retryQueue.delayMs}ms:`,
+            failure,
+        );
+
+        await moveMessage(channel, retryQueue.name, message, {
+            [RETRY_COUNT_HEADER]: retryCount + 1,
+        });
+        return;
+    }
+
+    // 4. Retries exhausted: mark the review as failed and park the message.
+    console.error(
+        `Failed to process event ${event.eventId}, retries exhausted:`,
+        failure,
+    );
+
     try {
         await markReviewAsFailed(
             event,
             'PROCESSING_FAILED',
-            lastError instanceof Error ? lastError.message : 'Unknown error',
+            errorMessage(failure),
         );
-
-        safeAck(channel, message);
     } catch (error) {
-        // The failure could not even be recorded (e.g. the database is
-        // down). Requeue, but only after a pause to avoid a tight loop.
+        // The failure could not be recorded (e.g. the database is down).
+        // Keep retrying at the longest delay rather than leaving the
+        // review pending forever.
+        const lastRetryQueue = RETRY_QUEUES[RETRY_QUEUES.length - 1];
+
         console.error(
-            `Could not mark review ${event.reviewId} as failed, requeueing:`,
+            `Could not mark review ${event.reviewId} as failed, retrying later:`,
             error,
         );
 
-        await sleep(REQUEUE_DELAY_MS);
-        safeNack(channel, message, true);
+        if (lastRetryQueue) {
+            await moveMessage(channel, lastRetryQueue.name, message, {
+                [RETRY_COUNT_HEADER]: retryCount,
+            });
+        } else {
+            await sleep(REQUEUE_DELAY_MS);
+            safeNack(channel, message, true);
+        }
+        return;
     }
+
+    await moveMessage(channel, DEAD_LETTER_QUEUE, message, {
+        [FAILURE_REASON_HEADER]: 'RETRIES_EXHAUSTED',
+        [FAILURE_MESSAGE_HEADER]: errorMessage(failure).slice(0, 1000),
+    });
 }
 
 export async function startReviewConsumer() {

@@ -8,6 +8,21 @@ const EXCHANGE = 'book-review.events';
 const QUEUE = 'review.created';
 const ROUTING_KEY = 'review.created';
 
+// Messages that can never be processed, or that exhausted their retries,
+// are parked here for inspection.
+const DEAD_LETTER_QUEUE = `${QUEUE}.dead`;
+
+// Delay queues used to retry failed messages. A message waits in a queue
+// for its TTL and is then dead-lettered back to the main queue. There is
+// one queue per delay because RabbitMQ only expires messages at the head
+// of a queue, so mixed delays in a single queue would block each other.
+const RETRY_DELAYS_MS = [5_000, 30_000, 120_000, 600_000];
+
+const RETRY_QUEUES = RETRY_DELAYS_MS.map((delayMs) => ({
+    name: `${QUEUE}.retry.${delayMs}`,
+    delayMs,
+}));
+
 type RabbitPublisher = {
     connection: ChannelModel;
     channel: ConfirmChannel;
@@ -36,6 +51,23 @@ async function initializeQueue(channel: ConfirmChannel | Channel) {
     });
 
     await channel.bindQueue(QUEUE, EXCHANGE, ROUTING_KEY);
+
+    for (const retryQueue of RETRY_QUEUES) {
+        await channel.assertQueue(retryQueue.name, {
+            durable: true,
+            arguments: {
+                'x-message-ttl': retryQueue.delayMs,
+                // Expired messages go back to the main queue through the
+                // default exchange, which routes by queue name.
+                'x-dead-letter-exchange': '',
+                'x-dead-letter-routing-key': QUEUE,
+            },
+        });
+    }
+
+    await channel.assertQueue(DEAD_LETTER_QUEUE, {
+        durable: true,
+    });
 }
 
 export async function createRabbitChannel(): Promise<{
@@ -50,12 +82,17 @@ export async function createRabbitChannel(): Promise<{
     return { connection, channel };
 }
 
+/**
+ * The consumer also uses a confirm channel: it republishes failed messages
+ * to the retry and dead-letter queues and must know they were stored
+ * before acknowledging the original.
+ */
 export async function createRabbitConsumerChannel(): Promise<{
     connection: ChannelModel;
-    channel: Channel;
+    channel: ConfirmChannel;
 }> {
     const connection = await getConnection();
-    const channel = await connection.createChannel();
+    const channel = await connection.createConfirmChannel();
 
     await initializeQueue(channel);
 
@@ -147,4 +184,4 @@ export async function invalidatePublisherChannel(
     await current.connection.close().catch(() => undefined);
 }
 
-export { QUEUE, EXCHANGE, ROUTING_KEY };
+export { QUEUE, EXCHANGE, ROUTING_KEY, DEAD_LETTER_QUEUE, RETRY_QUEUES };
