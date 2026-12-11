@@ -7,14 +7,14 @@
     "dev:api": "tsx watch src/api/app.ts",
     "dev:outbox": "tsx watch src/workers/outbox-events/main.ts",
     "dev:worker": "tsx watch src/workers/review/main.ts",
-
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
     "start:api": "node dist/api/app.js",
     "start:outbox": "node dist/workers/outbox-events/main.js",
     "start:worker": "node dist/workers/review/main.js",
-    "fmt": "prettier src --write",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "fmt": "prettier src tests --write",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "keywords": [],
   "author": "",
@@ -34,6 +34,7 @@
     "drizzle-kit": "^1.0.0-rc.6",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -5,13 +5,12 @@
         "moduleResolution": "nodenext",
         "lib": ["ES2023"],
         "types": ["node"],
-        "rootDir": "src",
-        "outDir": "dist",
         "strict": true,
         "esModuleInterop": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
-        "sourceMap": true
+        "sourceMap": true,
+        "noEmit": true
     },
-    "include": ["src"]
+    "include": ["src", "tests", "vitest.config.mts"]
 }

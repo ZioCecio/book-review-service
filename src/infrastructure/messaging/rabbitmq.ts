@@ -70,16 +70,42 @@ async function initializeQueue(channel: ConfirmChannel | Channel) {
     });
 }
 
-export async function createRabbitChannel(): Promise<{
+/**
+ * Opens a connection with a confirm channel and declares the topology.
+ * If anything fails after the connection is open, the connection is
+ * closed before the error is rethrown, so retries do not leak connections.
+ */
+async function openConfirmChannel(): Promise<{
     connection: ChannelModel;
     channel: ConfirmChannel;
 }> {
     const connection = await getConnection();
-    const channel = await connection.createConfirmChannel();
 
-    await initializeQueue(channel);
+    // Without a listener, an 'error' event emitted while the topology is
+    // being declared would crash the process. Callers add their own
+    // listeners once they receive the connection.
+    const onSetupError = () => undefined;
+    connection.on('error', onSetupError);
 
-    return { connection, channel };
+    try {
+        const channel = await connection.createConfirmChannel();
+        channel.on('error', onSetupError);
+
+        await initializeQueue(channel);
+
+        return { connection, channel };
+    } catch (error) {
+        await connection.close().catch(() => undefined);
+
+        throw error;
+    }
+}
+
+export async function createRabbitChannel(): Promise<{
+    connection: ChannelModel;
+    channel: ConfirmChannel;
+}> {
+    return openConfirmChannel();
 }
 
 /**
@@ -91,12 +117,7 @@ export async function createRabbitConsumerChannel(): Promise<{
     connection: ChannelModel;
     channel: ConfirmChannel;
 }> {
-    const connection = await getConnection();
-    const channel = await connection.createConfirmChannel();
-
-    await initializeQueue(channel);
-
-    return { connection, channel };
+    return openConfirmChannel();
 }
 
 /**

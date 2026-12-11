@@ -130,7 +130,7 @@ async function moveMessage(
     }
 }
 
-async function handleMessage(
+export async function handleMessage(
     channel: ConfirmChannel,
     message: ConsumeMessage,
 ): Promise<void> {
@@ -234,11 +234,19 @@ export async function startReviewConsumer() {
         let retryDelay = INITIAL_RETRY_DELAY_MS;
 
         while (running) {
+            // Tracked outside the try block so a failure at any step
+            // below can still close what was opened.
+            let opened: Pick<
+                ConsumerConnection,
+                'connection' | 'channel'
+            > | null = null;
+
             try {
                 console.log('Connecting to RabbitMQ...');
 
-                const { connection, channel } =
-                    await createRabbitConsumerChannel();
+                opened = await createRabbitConsumerChannel();
+
+                const { connection, channel } = opened;
 
                 connection.on('error', (error) => {
                     console.error('RabbitMQ connection error:', error.message);
@@ -294,6 +302,14 @@ export async function startReviewConsumer() {
                 await connection.close().catch(() => undefined);
             } catch (error) {
                 console.error('RabbitMQ consumer error:', error);
+
+                if (opened && current?.connection === opened.connection) {
+                    current = null;
+                }
+
+                // Do not leak the connection if setup failed midway.
+                await opened?.channel.close().catch(() => undefined);
+                await opened?.connection.close().catch(() => undefined);
             }
 
             if (running) {
