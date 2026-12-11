@@ -2,8 +2,8 @@ import 'dotenv/config';
 
 import { startReviewConsumer } from '../../modules/reviews/review.consumer';
 
-async function main() {
-    const stop = await startReviewConsumer();
+function main() {
+    const stop = startReviewConsumer();
 
     const shutdown = async () => {
         console.log('Received shutdown signal');
@@ -13,11 +13,8 @@ async function main() {
         process.exit(0);
     };
 
-    process.once('SIGINT', shutdown);
-    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', () => void shutdown());
+    process.once('SIGTERM', () => void shutdown());
 }
 
-main().catch((error) => {
-    console.error('Could not start review consumer:', error);
-    process.exit(1);
-});
+main();

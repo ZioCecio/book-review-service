@@ -70,7 +70,7 @@ function createMessage(
 function forwarded(channel: ReturnType<typeof createChannel>['channel']) {
     expect(channel.sendToQueue).toHaveBeenCalledTimes(1);
 
-    const [queue, content, options] = channel.sendToQueue.mock.calls[0]!;
+    const [queue, content, options] = channel.sendToQueue.mock.calls[0];
 
     return {
         queue,
@@ -132,7 +132,7 @@ describe('handleMessage', () => {
 
         const sent = forwarded(channel);
 
-        expect(sent.queue).toBe(RETRY_QUEUES[0]!.name);
+        expect(sent.queue).toBe(RETRY_QUEUES[0].name);
         expect(sent.options.headers['x-retry-count']).toBe(1);
         expect(sent.options.persistent).toBe(true);
         expect(sent.options.messageId).toBe(event.eventId);
@@ -172,7 +172,7 @@ describe('handleMessage', () => {
 
         await handleMessage(asChannel, message);
 
-        expect(forwarded(channel).queue).toBe(RETRY_QUEUES[0]!.name);
+        expect(forwarded(channel).queue).toBe(RETRY_QUEUES[0].name);
     });
 
     it('marks the review as failed and dead-letters it once retries are exhausted', async () => {

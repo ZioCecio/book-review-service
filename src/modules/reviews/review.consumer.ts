@@ -5,6 +5,7 @@ import {
     DEAD_LETTER_QUEUE,
     QUEUE,
     RETRY_QUEUES,
+    toError,
 } from '../../infrastructure/messaging/rabbitmq';
 
 import {
@@ -86,17 +87,19 @@ function forwardMessage(
             message.content,
             {
                 persistent: true,
-                contentType: message.properties.contentType,
-                messageId: message.properties.messageId,
-                type: message.properties.type,
+                // amqplib types these properties as `any`.
+                contentType: message.properties.contentType as
+                    string | undefined,
+                messageId: message.properties.messageId as string | undefined,
+                type: message.properties.type as string | undefined,
                 headers: {
                     ...message.properties.headers,
                     ...headers,
                 },
             },
-            (error) => {
+            (error: unknown) => {
                 if (error) {
-                    reject(error);
+                    reject(toError(error));
                 } else {
                     resolve();
                 }
@@ -224,7 +227,7 @@ export async function handleMessage(
     });
 }
 
-export async function startReviewConsumer() {
+export function startReviewConsumer() {
     let running = true;
     let current: ConsumerConnection | null = null;
 

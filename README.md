@@ -242,9 +242,13 @@ The tests need no database, RabbitMQ or network access:
 Other checks:
 
 ```bash
+npm run lint        # ESLint with type-aware TypeScript rules
 npm run typecheck   # strict TypeScript, sources and tests
 npm run fmt         # Prettier
 ```
+
+The same checks, plus the build and the Docker image build, run on every
+push through GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Local development
 

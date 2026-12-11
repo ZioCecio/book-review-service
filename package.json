@@ -9,11 +9,13 @@
     "dev:worker": "tsx watch src/workers/review/main.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
+    "lint": "eslint .",
     "db:migrate": "tsx src/infrastructure/database/migrate.ts",
     "start:api": "node dist/api/main.js",
     "start:outbox": "node dist/workers/outbox-events/main.js",
     "start:worker": "node dist/workers/review/main.js",
     "fmt": "prettier src tests --write",
+    "fmt:check": "prettier src tests --check",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -30,12 +32,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "drizzle-kit": "^1.0.0-rc.6",
+    "eslint": "^10.16.0",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
   }
 }

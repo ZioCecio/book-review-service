@@ -205,4 +205,12 @@ export async function invalidatePublisherChannel(
     await current.connection.close().catch(() => undefined);
 }
 
+/**
+ * amqplib types publish-confirmation errors as `any`; make sure a promise
+ * is always rejected with a real Error.
+ */
+export function toError(error: unknown): Error {
+    return error instanceof Error ? error : new Error(String(error));
+}
+
 export { QUEUE, EXCHANGE, ROUTING_KEY, DEAD_LETTER_QUEUE, RETRY_QUEUES };

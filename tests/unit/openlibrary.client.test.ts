@@ -20,10 +20,15 @@ function jsonResponse(body: unknown, status = 200): Response {
     });
 }
 
-function requestedUrl(): URL {
-    const input = fetchMock.mock.calls[0]?.[0];
+/** The URL passed to the given fetch call (the first one by default). */
+function requestedUrl(call = 0): URL {
+    const input = fetchMock.mock.calls[call]?.[0];
 
-    return new URL(String(input));
+    if (input === undefined) {
+        throw new Error(`fetch was not called ${call + 1} time(s)`);
+    }
+
+    return new URL(input instanceof Request ? input.url : input);
 }
 
 beforeEach(() => {
@@ -184,18 +189,20 @@ describe('getWorkById', () => {
 
         expect(result).toEqual(work);
         expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+        expect(requestedUrl(1).href).toBe(
             'https://openlibrary.org/works/OL893414W.json',
         );
     });
 
     it('stops following redirects that never resolve', async () => {
         let next = 1;
-        fetchMock.mockImplementation(async () =>
-            jsonResponse({
-                type: { key: '/type/redirect' },
-                location: `/works/OL${++next}W`,
-            }),
+        fetchMock.mockImplementation(() =>
+            Promise.resolve(
+                jsonResponse({
+                    type: { key: '/type/redirect' },
+                    location: `/works/OL${++next}W`,
+                }),
+            ),
         );
 
         await expect(getWorkById('OL1W')).rejects.toBeInstanceOf(

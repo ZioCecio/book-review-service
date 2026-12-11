@@ -5,6 +5,7 @@ import {
     invalidatePublisherChannel,
     getPublisherChannel,
     EXCHANGE,
+    toError,
 } from '../../infrastructure/messaging/rabbitmq';
 
 import {
@@ -37,9 +38,9 @@ function publishMessage(
                 messageId: event.id,
                 type: event.eventType,
             },
-            (error) => {
+            (error: unknown) => {
                 if (error) {
-                    reject(error);
+                    reject(toError(error));
                 } else {
                     resolve();
                 }
