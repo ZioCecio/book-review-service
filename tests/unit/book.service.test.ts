@@ -32,7 +32,15 @@ describe('searchBooksService', () => {
         });
 
         const result = await searchBooksService({
+            q: 'dune',
+            topic: 'science fiction',
+            page: 1,
+            limit: 20,
+        });
+
+        expect(searchBooks).toHaveBeenCalledWith({
             search: 'dune',
+            topic: 'science fiction',
             page: 1,
             limit: 20,
         });

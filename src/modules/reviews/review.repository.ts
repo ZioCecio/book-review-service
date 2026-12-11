@@ -102,7 +102,7 @@ export async function updateReview(reviewId: string, input: UpdateReviewInput) {
         .where(eq(reviews.id, reviewId));
 
     // Returns null when the review does not exist, and otherwise the
-    // same representation as GET /reviews/:id.
+    // same representation as GET /review/:id.
     return getReviewById(reviewId);
 }
 

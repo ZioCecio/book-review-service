@@ -52,3 +52,15 @@ export const openLibraryWorkSchema = z
     .loose();
 
 export type OpenLibraryWork = z.infer<typeof openLibraryWorkSchema>;
+
+// Returned instead of a work when it was merged into another one, e.g.
+// { "type": { "key": "/type/redirect" }, "location": "/works/OL893414W" }
+export const openLibraryRedirectSchema = z.object({
+    type: z.object({ key: z.literal('/type/redirect') }),
+    location: z.string(),
+});
+
+// Returned instead of a work when it was deleted.
+export const openLibraryDeletedSchema = z.object({
+    type: z.object({ key: z.literal('/type/delete') }),
+});

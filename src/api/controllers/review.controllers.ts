@@ -79,7 +79,7 @@ export async function createReviewController(req: Request, res: Response) {
     try {
         const review = await createReview(result.data);
 
-        return res.status(202).location(`/reviews/${review.id}`).json(review);
+        return res.status(202).location(`/review/${review.id}`).json(review);
     } catch (error) {
         console.error('Failed to create review:', error);
         return res.status(500).json({

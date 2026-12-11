@@ -102,6 +102,12 @@ export async function processReviewCreatedEvent(
 
             const now = new Date();
 
+            // A merged work redirects to another one; store the book under
+            // its canonical id so both ids share a single book row.
+            const externalId =
+                /^\/works\/(OL\d+W)$/.exec(work.key ?? '')?.[1] ??
+                event.bookExternalId;
+
             const coverId = work.covers?.[0] ?? null;
 
             const coverUrl = coverId
@@ -117,7 +123,7 @@ export async function processReviewCreatedEvent(
                 .insert(books)
                 .values({
                     id: bookId,
-                    externalId: event.bookExternalId,
+                    externalId,
                     title: work.title,
                     authors,
                     coverId,
@@ -140,12 +146,12 @@ export async function processReviewCreatedEvent(
             const [book] = await tx
                 .select({ id: books.id })
                 .from(books)
-                .where(eq(books.externalId, event.bookExternalId))
+                .where(eq(books.externalId, externalId))
                 .limit(1);
 
             if (!book) {
                 throw new Error(
-                    `Could not retrieve book ${event.bookExternalId} after upsert`,
+                    `Could not retrieve book ${externalId} after upsert`,
                 );
             }
 

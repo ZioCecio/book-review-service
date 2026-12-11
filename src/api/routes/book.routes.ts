@@ -3,6 +3,6 @@ import { searchBooksController } from '../controllers/book.controllers';
 
 const router = Router();
 
-router.get('/', searchBooksController);
+router.get('/search', searchBooksController);
 
 export default router;

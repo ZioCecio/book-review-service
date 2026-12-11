@@ -1,20 +1,89 @@
+# `docker compose up --build` starts the whole service.
+# `docker compose up db rabbitmq` starts only the support services, for
+# running the API and workers on the host with `npm run dev:*`.
+#
+# Every value has a default, so no .env file is needed. Values from a
+# .env file, when present, take precedence.
+
+x-app: &app
+  build: .
+  restart: unless-stopped
+  environment: &app-env
+    API_PORT: 3000
+    DB_HOST: db
+    DB_PORT: 3306
+    DB_USER: ${DB_USER:-bookreview}
+    DB_PASSWORD: ${DB_PASSWORD:-password}
+    DB_NAME: ${DB_NAME:-book-review-service}
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: 5672
+    RABBITMQ_USER: ${RABBITMQ_USER:-bookreview}
+    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-password}
+  depends_on: &app-depends-on
+    migrate:
+      condition: service_completed_successfully
+    rabbitmq:
+      condition: service_healthy
+
 services:
 
   db:
     image: mariadb:11.3.2
     environment:
-      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD}
-      MARIADB_USER: ${DB_USER}
-      MARIADB_PASSWORD: ${DB_PASSWORD}
-      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:-password}
+      # Application user, created on first start. Must not be "root".
+      MARIADB_USER: ${DB_USER:-bookreview}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-password}
+      MARIADB_DATABASE: ${DB_NAME:-book-review-service}
     ports:
-      - "${DB_PORT}:3306"
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   rabbitmq:
-      image: rabbitmq:3.13.0-management
-      environment:
-        RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-        RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-      ports:
-        - "${RABBITMQ_PORT}:5672"
-        - "15672:15672"
+    image: rabbitmq:3.13.0-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-bookreview}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-password}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Applies the database migrations once, then exits.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["node", "dist/infrastructure/database/migrate.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # HTTP API.
+  api:
+    <<: *app
+    command: ["node", "dist/api/main.js"]
+    ports:
+      - "${API_PORT:-3000}:3000"
+
+  # Publishes pending outbox events to RabbitMQ.
+  outbox:
+    <<: *app
+    command: ["node", "dist/workers/outbox-events/main.js"]
+
+  # Consumes review.created events and enriches reviews via Open Library.
+  worker:
+    <<: *app
+    command: ["node", "dist/workers/review/main.js"]
+
+volumes:
+  db-data:

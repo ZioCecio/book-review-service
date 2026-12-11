@@ -1,6 +1,9 @@
 import {
+    openLibraryDeletedSchema,
+    openLibraryRedirectSchema,
     openLibrarySearchResponseSchema,
     openLibraryWorkSchema,
+    type OpenLibraryWork,
 } from './openlibrary.schema';
 import {
     OpenLibraryInvalidResponseError,
@@ -11,6 +14,10 @@ import {
 const BASE_URL = 'https://openlibrary.org';
 const BASE_COVERS_URL = 'https://covers.openlibrary.org';
 const TIMEOUT_MS = 10_000;
+
+// Merged works redirect to the work they were merged into.
+const MAX_WORK_REDIRECTS = 3;
+const WORK_LOCATION_PATTERN = /^\/works\/(OL\d+W)$/;
 
 const USER_AGENT =
     process.env.OPENLIBRARY_USER_AGENT ?? 'BookReviewService/1.0';
@@ -124,7 +131,14 @@ export async function searchBooks(params: SearchBooksParams) {
     };
 }
 
-export async function getWorkById(bookId: string) {
+/**
+ * Fetches a work. Follows the redirect when the work was merged into
+ * another one, so the returned work's key may differ from bookId.
+ */
+export async function getWorkById(
+    bookId: string,
+    redirectsLeft = MAX_WORK_REDIRECTS,
+): Promise<OpenLibraryWork> {
     const response = await fetch(`${BASE_URL}/works/${bookId}.json`, {
         headers: {
             Accept: 'application/json',
@@ -151,6 +165,26 @@ export async function getWorkById(bookId: string) {
         throw new OpenLibraryInvalidResponseError(
             `Open Library returned invalid JSON for work ${bookId}`,
         );
+    }
+
+    const redirect = openLibraryRedirectSchema.safeParse(rawData);
+
+    if (redirect.success) {
+        const targetId = WORK_LOCATION_PATTERN.exec(
+            redirect.data.location,
+        )?.[1];
+
+        if (!targetId || targetId === bookId || redirectsLeft <= 0) {
+            throw new OpenLibraryInvalidResponseError(
+                `Could not follow the Open Library redirect for work ${bookId}`,
+            );
+        }
+
+        return getWorkById(targetId, redirectsLeft - 1);
+    }
+
+    if (openLibraryDeletedSchema.safeParse(rawData).success) {
+        throw new OpenLibraryNotFoundError(bookId);
     }
 
     const result = openLibraryWorkSchema.safeParse(rawData);

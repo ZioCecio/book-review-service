@@ -168,6 +168,69 @@ describe('getWorkById', () => {
         expect(result).toEqual(work);
     });
 
+    it('follows the redirect of a merged work', async () => {
+        const work = { key: '/works/OL893414W', title: 'Dune' };
+        fetchMock
+            .mockResolvedValueOnce(
+                jsonResponse({
+                    key: '/works/OL893415W',
+                    type: { key: '/type/redirect' },
+                    location: '/works/OL893414W',
+                }),
+            )
+            .mockResolvedValueOnce(jsonResponse(work));
+
+        const result = await getWorkById('OL893415W');
+
+        expect(result).toEqual(work);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+            'https://openlibrary.org/works/OL893414W.json',
+        );
+    });
+
+    it('stops following redirects that never resolve', async () => {
+        let next = 1;
+        fetchMock.mockImplementation(async () =>
+            jsonResponse({
+                type: { key: '/type/redirect' },
+                location: `/works/OL${++next}W`,
+            }),
+        );
+
+        await expect(getWorkById('OL1W')).rejects.toBeInstanceOf(
+            OpenLibraryInvalidResponseError,
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it.each(['/authors/OL1A', '/works/OL1W', 'https://example.com/works/OL2W'])(
+        'rejects the redirect location %j',
+        async (location) => {
+            fetchMock.mockResolvedValue(
+                jsonResponse({ type: { key: '/type/redirect' }, location }),
+            );
+
+            await expect(getWorkById('OL1W')).rejects.toBeInstanceOf(
+                OpenLibraryInvalidResponseError,
+            );
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it('maps a deleted work to OpenLibraryNotFoundError', async () => {
+        fetchMock.mockResolvedValue(
+            jsonResponse({
+                key: '/works/OL1W',
+                type: { key: '/type/delete' },
+            }),
+        );
+
+        await expect(getWorkById('OL1W')).rejects.toBeInstanceOf(
+            OpenLibraryNotFoundError,
+        );
+    });
+
     it('maps a 404 to OpenLibraryNotFoundError', async () => {
         fetchMock.mockResolvedValue(jsonResponse({}, 404));
 

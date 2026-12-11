@@ -4,8 +4,8 @@ import { searchBooksSchema } from '../../src/modules/books/book.schema';
 
 describe('searchBooksSchema', () => {
     it('applies the default page and limit', () => {
-        expect(searchBooksSchema.parse({ search: 'dune' })).toEqual({
-            search: 'dune',
+        expect(searchBooksSchema.parse({ q: 'dune' })).toEqual({
+            q: 'dune',
             page: 1,
             limit: 20,
         });
@@ -13,7 +13,7 @@ describe('searchBooksSchema', () => {
 
     it('coerces page and limit from query strings', () => {
         const result = searchBooksSchema.parse({
-            search: 'dune',
+            q: 'dune',
             page: '3',
             limit: '50',
         });
@@ -27,7 +27,7 @@ describe('searchBooksSchema', () => {
 
         expect(result.success).toBe(false);
         expect(result.error?.issues[0]?.message).toBe(
-            'Provide at least one of "search" or "topic"',
+            'Provide at least one of "q" or "topic"',
         );
     });
 
@@ -38,14 +38,12 @@ describe('searchBooksSchema', () => {
     });
 
     it('rejects a whitespace-only search term', () => {
-        expect(searchBooksSchema.safeParse({ search: '   ' }).success).toBe(
-            false,
-        );
+        expect(searchBooksSchema.safeParse({ q: '   ' }).success).toBe(false);
     });
 
     it('splits, trims and lowercases languages', () => {
         const result = searchBooksSchema.parse({
-            search: 'dune',
+            q: 'dune',
             languages: ' ITA, fre ,,eng',
         });
 
@@ -54,7 +52,7 @@ describe('searchBooksSchema', () => {
 
     it('leaves languages undefined when not provided', () => {
         expect(
-            searchBooksSchema.parse({ search: 'dune' }).languages,
+            searchBooksSchema.parse({ q: 'dune' }).languages,
         ).toBeUndefined();
     });
 
@@ -62,8 +60,7 @@ describe('searchBooksSchema', () => {
         'rejects the language code %j',
         (languages) => {
             expect(
-                searchBooksSchema.safeParse({ search: 'dune', languages })
-                    .success,
+                searchBooksSchema.safeParse({ q: 'dune', languages }).success,
             ).toBe(false);
         },
     );
@@ -76,18 +73,16 @@ describe('searchBooksSchema', () => {
         ['limit', '101'],
     ])('rejects %s=%s', (field, value) => {
         expect(
-            searchBooksSchema.safeParse({ search: 'dune', [field]: value })
-                .success,
+            searchBooksSchema.safeParse({ q: 'dune', [field]: value }).success,
         ).toBe(false);
     });
 
     it('accepts the limit boundaries 1 and 100', () => {
         expect(
-            searchBooksSchema.safeParse({ search: 'dune', limit: '1' }).success,
+            searchBooksSchema.safeParse({ q: 'dune', limit: '1' }).success,
         ).toBe(true);
         expect(
-            searchBooksSchema.safeParse({ search: 'dune', limit: '100' })
-                .success,
+            searchBooksSchema.safeParse({ q: 'dune', limit: '100' }).success,
         ).toBe(true);
     });
 });

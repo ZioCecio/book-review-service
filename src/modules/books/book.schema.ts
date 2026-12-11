@@ -8,7 +8,8 @@ const languageCodeSchema = z
 
 export const searchBooksSchema = z
     .object({
-        search: z.string().trim().min(1).max(200).optional(),
+        // Keywords to search for, as in GET /book/search?q=dune
+        q: z.string().trim().min(1).max(200).optional(),
 
         topic: z.string().trim().min(1).max(100).optional(),
 
@@ -31,8 +32,8 @@ export const searchBooksSchema = z
 
         limit: z.coerce.number().int().min(1).max(100).default(20),
     })
-    .refine((data) => data.search !== undefined || data.topic !== undefined, {
-        message: 'Provide at least one of "search" or "topic"',
+    .refine((data) => data.q !== undefined || data.topic !== undefined, {
+        message: 'Provide at least one of "q" or "topic"',
     });
 
 export type SearchBooksInput = z.infer<typeof searchBooksSchema>;

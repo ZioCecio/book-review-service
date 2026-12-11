@@ -5,7 +5,9 @@ import {
 import type { SearchBooksInput } from './book.schema';
 
 export async function searchBooksService(input: SearchBooksInput) {
-    const result = await searchBooks(input);
+    const { q, ...filters } = input;
+
+    const result = await searchBooks({ ...filters, search: q });
 
     return {
         total: result.total,
